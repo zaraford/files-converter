@@ -338,6 +338,49 @@ msgid "Failed to convert ebook from {input_path} to {output_path}"
 msgstr ""
 "Не вдалося конвертувати електронну книгу з {input_path} у {output_path}"
 
+#: src/files_converter/ui.py
+msgid "Remove from list"
+msgstr "Вилучити зі списку"
+
+#: src/files_converter/ui.py
+msgid "Convert all to…"
+msgstr "Конвертувати всі у…"
+
+#: src/files_converter/ui.py
+msgid "Drop files or folders here"
+msgstr "Перетягніть сюди файли або папки"
+
+#: src/files_converter/ui.py
+msgid "Stop after current file"
+msgstr "Зупинити після поточного файлу"
+
+#: src/files_converter/ui.py
+#, python-brace-format
+msgid "Converted {done} of {total}"
+msgstr "Конвертовано {done} з {total}"
+
+#: src/files_converter/ui.py
+msgid "Stopped"
+msgstr "Зупинено"
+
+#: src/files_converter/converter.py
+#, python-brace-format
+msgid "Unsupported conversion: {} to {}"
+msgstr "Конвертація з {} у {} не підтримується"
+
+#: src/files_converter/converter.py
+msgid "The converter produced no output."
+msgstr "Конвертер не створив вихідного файлу."
+
+#: src/files_converter/converter.py
+msgid "Install LibreOffice Writer to export documents as PDF."
+msgstr "Установіть LibreOffice Writer для експорту документів у PDF."
+
+#: src/files_converter/converter.py
+#, python-brace-format
+msgid "Unsupported archive entry: {}"
+msgstr "Непідтримуваний елемент архіву: {}"
+
 #~ msgid "Error converting {os.path.basename(input_path)}: {str(e)}"
 #~ msgstr "Помилка конвертації {os.path.basename(input_path)}: {str(e)}"
 

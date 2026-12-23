@@ -1,27 +1,18 @@
+import errno
+import gettext
 import os
-import re
 import shutil
 import subprocess
 import tarfile
+import tempfile
 import zipfile
-import gettext
-
-import docx
-import ffmpeg
-import PyPDF2
-from pdf2docx import Converter
-from striprtf.striprtf import rtf_to_text
-from odf.opendocument import OpenDocumentText, load
-from odf import teletype
-from odf.text import P, Span
-from odf.style import Style, TextProperties
-from PIL import Image
-
-_ = gettext.gettext
+from itertools import count
+from pathlib import Path
 
 
 class FileConverter:
     def __init__(self):
+        self.translate = gettext.gettext
         self.supported_formats = {
             "photos": ["jpg", "jpeg", "png", "gif", "bmp", "tiff", "webp"],
             "videos": ["mp4", "avi", "mov", "mkv", "webm"],
@@ -33,7 +24,7 @@ class FileConverter:
         }
 
     def get_file_type(self, file_path):
-        extension = ".".join(os.path.basename(file_path).split(os.extsep)[1:])
+        extension = self.get_current_format(file_path)
         for file_type, formats in self.supported_formats.items():
             if extension in formats:
                 return file_type
@@ -43,421 +34,401 @@ class FileConverter:
         return self.supported_formats.get(file_type, [])
 
     def get_current_format(self, file_path):
-        return os.path.splitext(file_path)[1][1:].lower()
+        name = os.path.basename(file_path).lower()
+        for fmt in self.supported_formats["archives"]:
+            if name.endswith("." + fmt) and len(name) > len(fmt) + 1:
+                return fmt
+        return os.path.splitext(name)[1][1:]
 
-    def convert_file(self, input_path, output_path, target_format, progress_callback=None):
-        self.progress_callback = progress_callback
-        file_type = self.get_file_type(input_path)
+    def get_target_formats_for_file(self, file_path):
+        # TXT, RTF and PDF can be handled by both document and ebook tools.
+        source = self.get_current_format(file_path)
+        targets = (
+            fmt
+            for formats in self.supported_formats.values()
+            if source in formats
+            for fmt in formats
+            if fmt != source
+        )
+        return list(dict.fromkeys(targets))
 
-        if file_type == "photos":
-            self._convert_photo(input_path, output_path, target_format)
-        elif file_type == "videos":
-            self._convert_video(input_path, output_path, target_format)
-        elif file_type == "vectors":
-            self._convert_vector(input_path, output_path, target_format)
-        elif file_type == "audio":
-            self._convert_audio(input_path, output_path, target_format)
-        elif file_type == "documents":
-            self._convert_document(input_path, output_path, target_format)
-        elif file_type == "archives":
-            self._convert_archive(input_path, output_path, target_format)
-        elif file_type == "ebooks":
-            self._convert_ebook(input_path, output_path, target_format)
-        else:
-            raise ValueError(_(f"Unsupported file type: {file_type}"))
+    def output_path(self, input_path, target_format, output_dir=None):
+        source = Path(input_path)
+        suffix = "." + self.get_current_format(source)
+        stem = source.name[: -len(suffix)]
+        return (Path(output_dir) if output_dir else source.parent) / f"{stem}.{target_format}"
+
+    def convert_file(
+        self,
+        input_path,
+        output_path,
+        target_format,
+        progress_callback=None,
+        *,
+        rename_on_conflict=False,
+    ):
+        """Return the saved path. Existing files raise FileExistsError unless numbering is enabled."""
+        _ = self.translate
+        source = self.get_current_format(input_path)
+        target = target_format.lower()
+        if target not in self.get_target_formats_for_file(input_path):
+            raise ValueError(_("Unsupported conversion: {} to {}").format(source, target))
+        input_path = os.path.abspath(input_path)
+        destination = Path(output_path)
+        if not rename_on_conflict and os.path.lexists(destination):
+            raise FileExistsError(str(destination))
+
+        # Some encoders infer the format from the suffix. Keep partial output
+        # private and on the destination filesystem until conversion succeeds.
+        with tempfile.TemporaryDirectory(dir=destination.parent) as work:
+            staged = os.path.abspath(os.path.join(work, "converted." + target))
+            file_type = self.get_file_type(input_path)
+            if file_type == "videos":
+                self._convert_video(input_path, staged, target, progress_callback)
+            elif file_type == "photos":
+                self._convert_photo(input_path, staged, target)
+            elif file_type == "vectors":
+                self._convert_vector(input_path, staged, target)
+            elif file_type == "audio":
+                self._convert_audio(input_path, staged, target)
+            elif file_type == "archives":
+                self._convert_archive(input_path, staged, target)
+            elif file_type == "documents" and target in self.supported_formats["documents"]:
+                self._convert_document(input_path, staged, target)
+            else:
+                self._convert_ebook(input_path, staged, target)
+
+            if (
+                not os.path.isfile(staged)
+                or os.path.islink(staged)
+                or (target != "txt" and not os.path.getsize(staged))
+            ):
+                raise RuntimeError(_("The converter produced no output."))
+            saved = self._publish(staged, destination, target, rename_on_conflict)
+
+        if progress_callback:
+            progress_callback(1.0)
+        return str(saved)
+
+    def _publish(self, staged, destination, target, rename_on_conflict):
+        suffix = "." + target
+        stem = destination.name.removesuffix(suffix)
+        for index in count():
+            path = destination if not index else destination.with_name(f"{stem} ({index}){suffix}")
+            try:
+                self._save_exclusive(staged, path)
+                return path
+            except FileExistsError:
+                if not rename_on_conflict:
+                    raise
+
+    @staticmethod
+    def _save_exclusive(staged, path):
+        # An exclusive link also protects against concurrent conversions.
+        try:
+            os.link(staged, path)
+            return
+        except OSError as error:
+            if error.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS):
+                raise
+
+        # Removable drives may not support hard links. Clean up only if we
+        # successfully opened a new file, including when closing it fails.
+        with open(staged, "rb") as src:
+            dst = open(path, "xb")
+            try:
+                with dst:
+                    shutil.copyfileobj(src, dst)
+            except OSError:
+                path.unlink(missing_ok=True)
+                raise
 
     def _convert_photo(self, input_path, output_path, target_format):
-        with Image.open(input_path) as img:
-            if img.mode in ("RGBA", "LA"):
-                # If the image has an alpha channel, convert to RGB with a white background
-                background = Image.new("RGB", img.size, (255, 255, 255))
-                background.paste(img, mask=img.split()[3])  # 3 is the alpha channel
-                img = background
-            elif img.mode != "RGB":
-                # For other modes (like 'P'), convert to RGB
+        from PIL import Image, ImageOps
+
+        with Image.open(input_path) as original:
+            img = ImageOps.exif_transpose(original)
+            fmt = "JPEG" if target_format == "jpg" else target_format.upper()
+            if "A" in img.getbands() or "transparency" in img.info:
+                img = img.convert("RGBA")
+                if fmt in ("JPEG", "BMP"):
+                    background = Image.new("RGB", img.size, "white")
+                    background.paste(img, mask=img.getchannel("A"))
+                    img = background
+            elif img.mode not in ("RGB", "L"):
                 img = img.convert("RGB")
 
-            if target_format.lower() == "jpg":
-                target_format = "JPEG"
-            elif target_format.lower() == "tiff":
-                target_format = "TIFF"
+            options = {"compression": "tiff_deflate"} if fmt == "TIFF" else {}
+            img.save(output_path, format=fmt, **options)
 
-            save_kwargs = {}
-            if target_format.upper() == "TIFF":
-                save_kwargs["compression"] = "tiff_deflate"
+    def _convert_video(self, input_path, output_path, target_format, progress_callback=None):
+        import ffmpeg
 
-            img.save(output_path, format=target_format.upper(), **save_kwargs)
-
-    def _convert_video(self, input_path, output_path, target_format):
-        try:
-            # Get video duration
+        duration = 0
+        if progress_callback:
             probe = ffmpeg.probe(input_path)
-            duration = float(probe.get("format", {}).get("duration", 0))
+            for info in [probe.get("format", {}), *probe.get("streams", [])]:
+                try:
+                    duration = float(info.get("duration", 0))
+                except (TypeError, ValueError):
+                    continue
+                if duration > 0:
+                    break
 
-            # If duration is not in format info, try to find it in streams
-            if duration == 0:
-                for stream in probe["streams"]:
-                    if "duration" in stream:
-                        duration = float(stream["duration"])
-                        break
+        stream = ffmpeg.input(input_path)
+        if target_format == "mkv":
+            stream = ffmpeg.output(stream, output_path, vcodec="libx264", acodec="libvorbis")
+        else:
+            stream = ffmpeg.output(stream, output_path, format=target_format)
 
-            # If still no duration found, use a default value or raise an exception
-            if duration == 0:
-                print(
-                    "Warning: Couldn't determine video duration. Progress reporting may be inaccurate."
-                )
-                duration = 1  # Default to 1 second to avoid division by zero
-
-            # Set up the conversion
-            stream = ffmpeg.input(input_path)
-
-            # Handle different target formats
-            if target_format == "mkv":
-                stream = ffmpeg.output(stream, output_path, vcodec="libx264", acodec="libvorbis")
-            else:
-                stream = ffmpeg.output(stream, output_path, format=target_format)
-
-            stream = stream.overwrite_output()
-
-            # Construct the ffmpeg command
-            ffmpeg_cmd = ffmpeg.compile(stream)
-
-            # Run the conversion with subprocess
-            with subprocess.Popen(
-                ffmpeg_cmd,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                bufsize=1,
-                universal_newlines=True,
-            ) as process:
-                # Monitor the conversion progress
-                pattern = re.compile(r"time=(\d{2}):(\d{2}):(\d{2})\.\d{2}")
-                for line in process.stdout:
-                    match = pattern.search(line)
-                    if match:
-                        hours, minutes, seconds = map(int, match.groups())
-                        time_processed = hours * 3600 + minutes * 60 + seconds
-                        progress = time_processed / duration
-                        if hasattr(self, "progress_callback") and callable(self.progress_callback):
-                            self.progress_callback(progress)
-
-                # Ensure the process is complete
-                process.wait()
-
-                if process.returncode != 0:
-                    raise Exception(
-                        _(f"ffmpeg process failed with return code: {process.returncode}")
-                    )
-
-        except ffmpeg.Error as e:
-            print("stdout:", e.stdout.decode("utf8"))
-            print("stderr:", e.stderr.decode("utf8"))
-            raise
-        except Exception as e:
-            print(f"An error occurred: {str(e)}")
-            raise
+        stream = stream.overwrite_output().global_args(
+            "-progress", "pipe:1", "-nostats", "-v", "error"
+        )
+        with subprocess.Popen(
+            ffmpeg.compile(stream),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
+        ) as process:
+            last_error = ""
+            for line in process.stdout:
+                key, _, value = line.strip().partition("=")
+                if key == "out_time_us" and duration > 0 and value.isdigit():
+                    progress_callback(min(int(value) / 1_000_000 / duration, 0.99))
+                elif "=" not in line and line.strip():
+                    last_error = line.strip()
+            if process.wait():
+                raise RuntimeError(last_error or f"FFmpeg exited with code {process.returncode}")
 
     def _convert_vector(self, input_path, output_path, target_format):
-        if shutil.which("inkscape"):
-            subprocess.run(["inkscape", input_path, f"--export-filename={output_path}"])
-        else:
+        _ = self.translate
+        if not shutil.which("inkscape"):
             raise RuntimeError(
                 _("Inkscape is required for vector conversions but is not installed.")
             )
+        subprocess.run(["inkscape", input_path, f"--export-filename={output_path}"], check=True)
 
     def _convert_audio(self, input_path, output_path, target_format):
-        if target_format == "aac":
-            (
-                ffmpeg.input(input_path)
-                .output(output_path, acodec="aac", format="adts")
-                .overwrite_output()
-                .run()
-            )
-        else:
-            (
-                ffmpeg.input(input_path)
-                .output(output_path, format=target_format)
-                .overwrite_output()
-                .run()
-            )
+        import ffmpeg
+
+        options = (
+            {"acodec": "aac", "format": "adts"}
+            if target_format == "aac"
+            else {"format": target_format}
+        )
+        stream = ffmpeg.input(input_path).output(output_path, **options)
+        stream.overwrite_output().global_args("-v", "error").run()
 
     def _convert_document(self, input_path, output_path, target_format):
+        _ = self.translate
+        source = self.get_current_format(input_path)
         if target_format == "pdf":
-            if input_path.endswith(".docx"):
-                doc = docx.Document(input_path)
-                doc.save(output_path)
-            elif input_path.endswith(".txt"):
-                from reportlab.lib.pagesizes import letter
-                from reportlab.pdfgen import canvas
+            self._export_pdf(input_path, output_path)
+            return
+        if source == "pdf" and target_format == "docx":
+            from pdf2docx import Converter
 
-                c = canvas.Canvas(output_path, pagesize=letter)
-                with open(input_path, "r") as txt_file:
-                    text = txt_file.read()
-                    c.drawString(72, 800, text)
-                c.save()
-        elif target_format == "txt":
-            if input_path.endswith(".pdf"):
-                with open(input_path, "rb") as pdf_file:
-                    reader = PyPDF2.PdfReader(pdf_file)
-                    with open(output_path, "w") as txt_file:
-                        for page in reader.pages:
-                            txt_file.write(page.extract_text())
-            elif input_path.endswith(".docx"):
-                doc = docx.Document(input_path)
-                with open(output_path, "w") as txt_file:
-                    for para in doc.paragraphs:
-                        txt_file.write(para.text + "\n")
-        elif target_format == "docx":
-            if input_path.endswith(".pdf"):
-                cv = Converter(input_path)
-                cv.convert(output_path)
-                cv.close()
-            elif input_path.endswith(".txt"):
-                doc = docx.Document()
+            converter = Converter(input_path)
+            try:
+                converter.convert(output_path)
+            finally:
+                converter.close()
+            return
 
-                # Read the TXT file and add its content to the DOCX
-                with open(input_path, "r", encoding="utf-8") as txt_file:
-                    for line in txt_file:
-                        doc.add_paragraph(line.strip())
+        if source == "docx":
+            import docx
 
-                doc.save(output_path)
-            elif input_path.endswith(".rtf"):
-                # Read the RTF file
-                with open(input_path, "r", encoding="utf-8") as rtf_file:
-                    rtf_text = rtf_file.read()
+            document = docx.Document(input_path)
+            if target_format == "odt":
+                self._docx_to_odt(document, output_path)
+                return
+            text = "".join(p.text + "\n" for p in document.paragraphs)
+        elif source == "odt":
+            from odf import teletype
+            from odf.opendocument import load
+            from odf.text import P
 
-                # Convert RTF to plain text
-                plain_text = rtf_to_text(rtf_text)
+            document = load(input_path)
+            text = "".join(teletype.extractText(p) + "\n" for p in document.getElementsByType(P))
+        elif source == "pdf":
+            from PyPDF2 import PdfReader
 
-                doc = docx.Document()
+            with open(input_path, "rb") as pdf:
+                text = "\n".join(page.extract_text() or "" for page in PdfReader(pdf).pages)
+        elif source == "rtf":
+            from striprtf.striprtf import rtf_to_text
 
-                # Add the content to the DOCX
-                for paragraph in plain_text.split("\n"):
-                    doc.add_paragraph(paragraph)
-
-                doc.save(output_path)
-            elif input_path.endswith(".odt"):
-                odt_doc = load(input_path)
-
-                docx_doc = docx.Document()
-
-                # Iterate through the ODT content
-                for element in odt_doc.getElementsByType(P):
-                    # Extract text from the paragraph
-                    paragraph_text = teletype.extractText(element)
-
-                    docx_doc.add_paragraph(paragraph_text)
-
-                docx_doc.save(output_path)
-        elif target_format == "rtf":
-            if input_path.endswith(".pdf"):
-                with open(input_path, "rb") as pdf_file:
-                    reader = PyPDF2.PdfReader(pdf_file)
-                    text = ""
-                    for page in reader.pages:
-                        text += page.extract_text()
-
-                rtf_content = "{\\rtf1\\ansi\n"
-                rtf_content += text.replace("\n", "\\par\n")
-                rtf_content += "}"
-
-                with open(output_path, "w") as rtf_file:
-                    rtf_file.write(rtf_content)
-            elif input_path.endswith(".docx"):
-                doc = docx.Document(input_path)
-                rtf_content = "{\\rtf1\\ansi\n"
-                for para in doc.paragraphs:
-                    rtf_content += para.text.replace("\n", "\\par\n") + "\\par\n"
-                rtf_content += "}"
-
-                with open(output_path, "w", encoding="utf-8") as rtf_file:
-                    rtf_file.write(rtf_content)
-            elif input_path.endswith(".txt"):
-                with open(input_path, "r", encoding="utf-8") as txt_file:
-                    text_content = txt_file.read()
-
-                # Create a simple RTF structure
-                rtf_content = "{\\rtf1\\ansi\\deff0\n"
-                rtf_content += "{\\fonttbl{\\f0 Arial;}}\n"
-                rtf_content += "\\f0\\fs24\n"
-
-                # Convert newlines to RTF paragraph breaks
-                rtf_content += text_content.replace("\n", "\\par\n")
-
-                rtf_content += "}"
-
-                with open(output_path, "w", encoding="utf-8") as rtf_file:
-                    rtf_file.write(rtf_content)
-            elif input_path.endswith(".odt"):
-                odt_doc = load(input_path)
-
-                # Create RTF header
-                rtf_content = "{\\rtf1\\ansi\\deff0\n"
-                rtf_content += "{\\fonttbl{\\f0 Arial;}}\n"
-                rtf_content += "\\f0\\fs24\n"
-
-                # Iterate through the ODT content
-                for element in odt_doc.getElementsByType(P):
-                    # Extract text from the paragraph
-                    paragraph_text = teletype.extractText(element)
-
-                    # Add the paragraph to RTF content
-                    rtf_content += paragraph_text.replace("\n", "\\par\n") + "\\par\n"
-
-                rtf_content += "}"
-
-                with open(output_path, "w", encoding="utf-8") as rtf_file:
-                    rtf_file.write(rtf_content)
-        elif target_format == "odt":
-            if input_path.endswith(".pdf"):
-                doc = OpenDocumentText()
-
-                # Read the PDF and extract text
-                with open(input_path, "rb") as pdf_file:
-                    reader = PyPDF2.PdfReader(pdf_file)
-                    for page in reader.pages:
-                        text = page.extract_text()
-                        # Add each line as a paragraph in the ODT
-                        for line in text.split("\n"):
-                            p = P(text=line)
-                            doc.text.addElement(p)
-
-                doc.save(output_path)
-            elif input_path.endswith(".docx"):
-                odt_doc = OpenDocumentText()
-
-                docx_doc = docx.Document(input_path)
-
-                # Create some basic styles
-                style_bold = Style(name="Bold", family="text")
-                style_bold.addElement(TextProperties(fontweight="bold"))
-                odt_doc.automaticstyles.addElement(style_bold)
-
-                style_italic = Style(name="Italic", family="text")
-                style_italic.addElement(TextProperties(fontstyle="italic"))
-                odt_doc.automaticstyles.addElement(style_italic)
-
-                # Convert paragraphs
-                for paragraph in docx_doc.paragraphs:
-                    odt_para = P()
-                    for run in paragraph.runs:
-                        span = Span(text=run.text)
-                        if run.bold:
-                            span.stylename = style_bold
-                        if run.italic:
-                            span.stylename = style_italic
-                        odt_para.addElement(span)
-                    odt_doc.text.addElement(odt_para)
-
-                odt_doc.save(output_path)
-            elif input_path.endswith(".txt"):
-                odt_doc = OpenDocumentText()
-
-                # Create a default text style
-                style_default = Style(name="Default", family="paragraph")
-                style_default.addElement(TextProperties(fontname="Arial", fontsize="12pt"))
-                odt_doc.automaticstyles.addElement(style_default)
-
-                # Read the TXT file and add its content to the ODT
-                with open(input_path, "r", encoding="utf-8") as txt_file:
-                    for line in txt_file:
-                        p = P(stylename=style_default)
-                        p.addText(line.strip())
-                        odt_doc.text.addElement(p)
-
-                odt_doc.save(output_path)
-            elif input_path.endswith(".rtf"):
-                odt_doc = OpenDocumentText()
-
-                # Create a default text style
-                style_default = Style(name="Default", family="paragraph")
-                style_default.addElement(TextProperties(fontname="Arial", fontsize="12pt"))
-                odt_doc.automaticstyles.addElement(style_default)
-
-                with open(input_path, "r", encoding="utf-8") as rtf_file:
-                    rtf_text = rtf_file.read()
-
-                # Convert RTF to plain text
-                plain_text = rtf_to_text(rtf_text)
-
-                # Add the content to the ODT
-                for paragraph in plain_text.split("\n"):
-                    p = P(stylename=style_default)
-                    p.addText(paragraph)
-                    odt_doc.text.addElement(p)
-
-                odt_doc.save(output_path)
+            text = rtf_to_text(Path(input_path).read_text(encoding="utf-8"))
+            # striprtf can return a pair of surrogates for one non-BMP character.
+            text = text.encode("utf-16le", errors="surrogatepass").decode("utf-16le")
+        elif source == "txt":
+            text = Path(input_path).read_text(encoding="utf-8-sig")
         else:
             raise ValueError(
-                _("Unsupported document conversion: {} to {}").format(
-                    os.path.splitext(input_path)[1], target_format
-                )
+                _("Unsupported document conversion: {} to {}").format(source, target_format)
             )
 
+        if target_format == "txt":
+            Path(output_path).write_text(text, encoding="utf-8")
+        elif target_format == "docx":
+            import docx
+
+            doc = docx.Document()
+            for line in text.splitlines():
+                doc.add_paragraph(line)
+            doc.save(output_path)
+        elif target_format == "odt":
+            from odf import teletype
+            from odf.opendocument import OpenDocumentText
+            from odf.text import P
+
+            doc = OpenDocumentText()
+            for line in text.splitlines():
+                paragraph = P()
+                teletype.addTextToElement(paragraph, line)
+                doc.text.addElement(paragraph)
+            doc.save(output_path)
+        elif target_format == "rtf":
+            # RTF Unicode escapes are signed UTF-16 code units.
+            import struct
+
+            escapes = {"\\": r"\\", "{": r"\{", "}": r"\}", "\n": "\\par\n", "\t": "\\tab "}
+            with open(output_path, "w", encoding="ascii") as rtf:
+                rtf.write("{\\rtf1\\ansi\\uc1\n")
+                for (code,) in struct.iter_unpack("<h", text.encode("utf-16le")):
+                    if 0 <= code < 128:
+                        char = chr(code)
+                        rtf.write(escapes.get(char, char))
+                    else:
+                        rtf.write(f"\\u{code}?")
+                rtf.write("}")
+        else:
+            raise ValueError(
+                _("Unsupported document conversion: {} to {}").format(source, target_format)
+            )
+
+    def _export_pdf(self, input_path, output_path):
+        _ = self.translate
+        if not shutil.which("libreoffice"):
+            raise RuntimeError(_("Install LibreOffice Writer to export documents as PDF."))
+
+        # Use a separate profile so an open desktop session cannot intercept the job.
+        with tempfile.TemporaryDirectory() as work:
+            directory = Path(work)
+            command = [
+                "libreoffice",
+                f"-env:UserInstallation={(directory / 'profile').as_uri()}",
+                "--headless",
+                "--convert-to",
+                "pdf:writer_pdf_Export",
+                "--outdir",
+                work,
+            ]
+            if Path(input_path).suffix.lower() == ".txt":
+                command.append("--infilter=Text (encoded):UTF8")
+            process = subprocess.run(
+                [*command, os.path.abspath(input_path)],
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=120,
+            )
+            exported = directory / Path(input_path).with_suffix(".pdf").name
+            if process.returncode or not exported.is_file():
+                raise RuntimeError(process.stderr.strip() or _("The converter produced no output."))
+            shutil.move(str(exported), output_path)
+
+    @staticmethod
+    def _docx_to_odt(document, output_path):
+        from odf import teletype
+        from odf.opendocument import OpenDocumentText
+        from odf.style import Style, TextProperties
+        from odf.text import P, Span
+
+        odt = OpenDocumentText()
+        styles = {}
+        for paragraph in document.paragraphs:
+            element = P()
+            for run in paragraph.runs:
+                key = (bool(run.bold), bool(run.italic))
+                if key not in styles:
+                    style = Style(name=f"Text{len(styles)}", family="text")
+                    style.addElement(
+                        TextProperties(
+                            fontweight="bold" if run.bold else "normal",
+                            fontstyle="italic" if run.italic else "normal",
+                        )
+                    )
+                    odt.automaticstyles.addElement(style)
+                    styles[key] = style
+                span = Span(stylename=styles[key])
+                teletype.addTextToElement(span, run.text)
+                element.addElement(span)
+            odt.text.addElement(element)
+        odt.save(output_path)
+
     def _convert_archive(self, input_path, output_path, target_format):
-        temp_dir = os.path.join(os.path.dirname(output_path), "temp_extract")
-        os.makedirs(temp_dir, exist_ok=True)
+        _ = self.translate
+        source = self.get_current_format(input_path)
+        input_path = os.path.abspath(input_path)
+        output_path = os.path.abspath(output_path)
+        tar_modes = {"tar": "w", "tar.gz": "w:gz", "tar.bz2": "w:bz2", "tar.xz": "w:xz"}
 
-        try:
-            # Extract the input archive
-            if input_path.endswith((".tar", ".tar.gz", ".tar.xz", ".tar.bz2")):
-                with tarfile.open(input_path, "r:*") as tar:
-                    tar.extractall(temp_dir)
-            elif input_path.endswith(".zip"):
-                with zipfile.ZipFile(input_path, "r") as zip_ref:
-                    zip_ref.extractall(temp_dir)
-            elif input_path.endswith(".rar"):
-                subprocess.run(["unrar", "x", input_path, temp_dir], check=True)
-            elif input_path.endswith(".7z"):
-                subprocess.run(["7z", "x", input_path, f"-o{temp_dir}"], check=True)
+        with tempfile.TemporaryDirectory(dir=os.path.dirname(output_path)) as work:
+            if source in tar_modes:
+                with tarfile.open(input_path, "r:*") as archive:
+                    for member in archive:
+                        path = Path(member.name)
+                        if (
+                            path.is_absolute()
+                            or ".." in path.parts
+                            or not (member.isfile() or member.isdir())
+                        ):
+                            raise ValueError(_("Unsupported archive entry: {}").format(member.name))
+                    archive.extractall(work, filter="data")
+            elif source == "zip":
+                with zipfile.ZipFile(input_path) as archive:
+                    for name in archive.namelist():
+                        path = Path(name)
+                        if path.is_absolute() or ".." in path.parts:
+                            raise ValueError(_("Unsupported archive entry: {}").format(name))
+                    archive.extractall(work)
+            elif source == "rar":
+                subprocess.run(["unrar", "x", "-p-", input_path, work + os.sep], check=True)
+            elif source == "7z":
+                subprocess.run(
+                    ["7z", "x", input_path, f"-o{work}"], check=True, stdin=subprocess.DEVNULL
+                )
             else:
-                raise ValueError(
-                    _("Unsupported input archive format: {}").format(
-                        os.path.splitext(input_path)[1]
-                    )
-                )
+                raise ValueError(_("Unsupported input archive format: {}").format(source))
 
-            # Create the output archive
+            for entry in Path(work).rglob("*"):
+                if entry.is_symlink() or not (entry.is_file() or entry.is_dir()):
+                    raise ValueError(_("Unsupported archive entry: {}").format(entry.name))
+
             if target_format == "zip":
-                base_name = os.path.basename(output_path).split(os.extsep)[0]
-                shutil.make_archive(
-                    os.path.join(os.path.dirname(output_path), base_name), "zip", temp_dir
-                )
-            elif target_format in ["tar", "tar.gz", "tar.xz", "tar.bz2"]:
-                base_name = os.path.basename(output_path).split(os.extsep)[0]
-                if target_format == "tar":
-                    shutil.make_archive(
-                        os.path.join(os.path.dirname(output_path), base_name), "tar", temp_dir
-                    )
-                elif target_format in ["tar.xz", "tar.bz2"]:
-                    compression = "xz" if target_format == "tar.xz" else "bz2"
-                    with tarfile.open(output_path, f"w:{compression}") as tar:
-                        tar.add(temp_dir, arcname="")
-                else:
-                    shutil.make_archive(
-                        os.path.join(os.path.dirname(output_path), base_name), "gztar", temp_dir
-                    )
+                with zipfile.ZipFile(output_path, "w", zipfile.ZIP_DEFLATED) as archive:
+                    for entry in Path(work).rglob("*"):
+                        archive.write(entry, entry.relative_to(work))
+            elif target_format in tar_modes:
+                with tarfile.open(output_path, tar_modes[target_format]) as archive:
+                    for entry in Path(work).iterdir():
+                        archive.add(entry, arcname=entry.name)
             elif target_format == "rar":
-                subprocess.run(["rar", "a", output_path, temp_dir], check=True)
+                subprocess.run(["rar", "a", "-r", output_path, "*"], cwd=work, check=True)
             elif target_format == "7z":
-                subprocess.run(["7z", "a", output_path, temp_dir], check=True)
+                subprocess.run(["7z", "a", output_path, "."], cwd=work, check=True)
             else:
                 raise ValueError(_("Unsupported output archive format: {}").format(target_format))
 
-        except subprocess.CalledProcessError as e:
-            raise RuntimeError(_("Error during archive conversion: {}").format(str(e)))
-        except Exception as e:
-            raise ValueError(_("Error during archive conversion: {}").format(str(e)))
-        finally:
-            # Clean up temporary directory
-            shutil.rmtree(temp_dir, ignore_errors=True)
-
     def _convert_ebook(self, input_path, output_path, target_format):
+        _ = self.translate
         try:
             subprocess.run(["ebook-convert", input_path, output_path], check=True)
-        except subprocess.CalledProcessError:
+        except subprocess.CalledProcessError as error:
             raise RuntimeError(
                 _("Failed to convert ebook from {input_path} to {output_path}").format(
                     input_path=input_path, output_path=output_path
                 )
-            )
+            ) from error

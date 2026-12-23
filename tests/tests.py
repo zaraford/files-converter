@@ -2,10 +2,7 @@ import unittest
 import os
 import tempfile
 
-try:
-    from files_converter.converter import FileConverter
-except ImportError:
-    from src.files_converter.converter import FileConverter
+from src.files_converter.converter import FileConverter
 
 
 class TestFileConverter(unittest.TestCase):
@@ -43,117 +40,43 @@ class TestFileConverter(unittest.TestCase):
         self.assertIn("epub", self.converter.get_target_formats("ebooks"))
         self.assertIn("mobi", self.converter.get_target_formats("ebooks"))
 
+    def check_conversions(self, category):
+        formats = self.converter.get_target_formats(category)
+        for source in formats:
+            for target in formats:
+                if source == target:
+                    continue
+                with self.subTest(source=source, target=target):
+                    input_path = os.path.join(self.test_files_dir, f"input.{source}")
+                    output_path = os.path.join(self.temp_dir.name, f"from-{source}.{target}")
+                    self.converter.convert_file(input_path, output_path, target)
+                    self.assertGreater(os.path.getsize(output_path), 0)
+                    if target == "pdf":
+                        from PyPDF2 import PdfReader
+
+                        with open(output_path, "rb") as pdf:
+                            self.assertGreater(len(PdfReader(pdf).pages), 0)
+
     def test_convert_audio_files(self):
-        audio_formats = ["mp3", "wav", "ogg", "flac", "aac"]
-        for input_format in audio_formats:
-            for target_format in audio_formats:
-                if input_format != target_format:
-                    input_path = os.path.join(self.test_files_dir, f"input.{input_format}")
-                    output_path = os.path.join(self.temp_dir.name, f"output.{target_format}")
-                    try:
-                        self.converter._convert_audio(input_path, output_path, target_format)
-                        self.assertTrue(
-                            os.path.exists(output_path),
-                            f"Failed to convert {input_format} to {target_format}",
-                        )
-                    except Exception as e:
-                        self.fail(f"Error converting {input_format} to {target_format}: {str(e)}")
+        self.check_conversions("audio")
 
     def test_convert_video_files(self):
-        video_formats = ["mp4", "avi", "mov", "mkv", "webm"]
-        for input_format in video_formats:
-            for target_format in video_formats:
-                if input_format != target_format:
-                    input_path = os.path.join(self.test_files_dir, f"input.{input_format}")
-                    output_path = os.path.join(self.temp_dir.name, f"output.{target_format}")
-                    try:
-                        self.converter._convert_video(input_path, output_path, target_format)
-                        self.assertTrue(
-                            os.path.exists(output_path),
-                            f"Failed to convert {input_format} to {target_format}",
-                        )
-                    except Exception as e:
-                        self.fail(f"Error converting {input_format} to {target_format}: {str(e)}")
+        self.check_conversions("videos")
 
     def test_convert_image_files(self):
-        image_formats = ["jpg", "jpeg", "png", "gif", "bmp", "tiff", "webp"]
-        for input_format in image_formats:
-            for target_format in image_formats:
-                if input_format != target_format:
-                    input_path = os.path.join(self.test_files_dir, f"input.{input_format}")
-                    output_path = os.path.join(self.temp_dir.name, f"output.{target_format}")
-                    try:
-                        self.converter._convert_photo(input_path, output_path, target_format)
-                        self.assertTrue(
-                            os.path.exists(output_path),
-                            f"Failed to convert {input_format} to {target_format}",
-                        )
-                    except Exception as e:
-                        self.fail(f"Error converting {input_format} to {target_format}: {str(e)}")
+        self.check_conversions("photos")
 
     def test_convert_vector_files(self):
-        vector_formats = ["svg", "eps"]
-        for input_format in vector_formats:
-            for target_format in vector_formats:
-                if input_format != target_format:
-                    input_path = os.path.join(self.test_files_dir, f"input.{input_format}")
-                    output_path = os.path.join(self.temp_dir.name, f"output.{target_format}")
-                    try:
-                        self.converter._convert_vector(input_path, output_path, target_format)
-                        self.assertTrue(
-                            os.path.exists(output_path),
-                            f"Failed to convert {input_format} to {target_format}",
-                        )
-                    except Exception as e:
-                        self.fail(f"Error converting {input_format} to {target_format}: {str(e)}")
+        self.check_conversions("vectors")
 
     def test_convert_document_files(self):
-        document_formats = ["pdf", "docx", "txt", "rtf", "odt"]
-        for input_format in document_formats:
-            for target_format in document_formats:
-                if input_format != target_format:
-                    input_path = os.path.join(self.test_files_dir, f"input.{input_format}")
-                    output_path = os.path.join(self.temp_dir.name, f"output.{target_format}")
-                    try:
-                        self.converter._convert_document(input_path, output_path, target_format)
-                        self.assertTrue(
-                            os.path.exists(output_path),
-                            f"Failed to convert {input_format} to {target_format}",
-                        )
-                    except Exception as e:
-                        self.fail(f"Error converting {input_format} to {target_format}: {str(e)}")
+        self.check_conversions("documents")
 
     def test_convert_archive_files(self):
-        archive_formats = ["zip", "tar", "tar.gz", "tar.xz", "tar.bz2", "rar", "7z"]
-        for input_format in archive_formats:
-            for target_format in archive_formats:
-                if input_format != target_format:
-                    input_path = os.path.join(self.test_files_dir, f"input.{input_format}")
-                    output_path = os.path.join(self.temp_dir.name, f"output.{target_format}")
-                    try:
-                        self.converter._convert_archive(input_path, output_path, target_format)
-                        self.assertTrue(
-                            os.path.exists(output_path),
-                            f"Failed to convert {input_format} to {target_format}",
-                        )
-                    except Exception as e:
-                        self.fail(f"Error converting {input_format} to {target_format}: {str(e)}")
+        self.check_conversions("archives")
 
     def test_convert_ebook_files(self):
-        ebook_formats = ["epub", "mobi", "azw3", "fb2", "txt", "rtf", "pdf"]
-        for input_format in ebook_formats:
-            for target_format in ebook_formats:
-                if input_format != target_format:
-                    input_path = os.path.join(self.test_files_dir, f"input.{input_format}")
-                    output_path = os.path.join(self.temp_dir.name, f"output.{target_format}")
-                    try:
-                        self.converter._convert_ebook(input_path, output_path, target_format)
-                        self.assertTrue(
-                            os.path.exists(output_path),
-                            f"Failed to convert {input_format} to {target_format}",
-                        )
-                    except Exception as e:
-                        self.fail(f"Error converting {input_format} to {target_format}: {str(e)}")
+        self.check_conversions("ebooks")
 
     def test_unsupported_conversion(self):
         input_path = os.path.join(self.test_files_dir, "input.txt")
@@ -176,7 +99,10 @@ class TestFileConverter(unittest.TestCase):
     def test_progress_callback(self):
         input_path = os.path.join(self.test_files_dir, "input.mp4")
         output_path = os.path.join(self.temp_dir.name, "output.avi")
-        self.converter._convert_video(input_path, output_path, "avi")
+        progress = []
+        self.converter.convert_file(input_path, output_path, "avi", progress.append)
+        self.assertTrue(all(0 <= value <= 1 for value in progress))
+        self.assertEqual(progress[-1], 1.0)
         self.assertTrue(os.path.exists(output_path))
 
 

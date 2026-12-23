@@ -34,7 +34,7 @@ def get_locale_files():
         if "LC_MESSAGES" in root:
             mo_files = [os.path.join(root, f) for f in files if f.endswith(".mo")]
             if mo_files:
-                path = os.path.join("/usr/share", root)
+                path = os.path.join("share", root)
                 data_files.append((path, mo_files))
     return data_files
 
@@ -44,13 +44,13 @@ def get_icon_files():
     for root, dirs, files in os.walk("icons"):
         for file in files:
             if file.endswith(".png"):
-                icon_files.append((os.path.join("/usr/share", root), [os.path.join(root, file)]))
+                icon_files.append((os.path.join("share", root), [os.path.join(root, file)]))
     return icon_files
 
 
 setup(
     name="files-converter",
-    version="0.1.2",
+    version="0.2.0",
     packages=find_packages(where="src"),
     package_dir={"": "src"},
     install_requires=[

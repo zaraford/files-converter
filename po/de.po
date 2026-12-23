@@ -339,6 +339,49 @@ msgid "Failed to convert ebook from {input_path} to {output_path}"
 msgstr ""
 "Fehler bei der Konvertierung des Ebooks von {input_path} nach {output_path}"
 
+#: src/files_converter/ui.py
+msgid "Remove from list"
+msgstr "Aus Liste entfernen"
+
+#: src/files_converter/ui.py
+msgid "Convert all to…"
+msgstr "Alle umwandeln in…"
+
+#: src/files_converter/ui.py
+msgid "Drop files or folders here"
+msgstr "Dateien oder Ordner hier ablegen"
+
+#: src/files_converter/ui.py
+msgid "Stop after current file"
+msgstr "Nach dieser Datei anhalten"
+
+#: src/files_converter/ui.py
+#, python-brace-format
+msgid "Converted {done} of {total}"
+msgstr "{done} von {total} konvertiert"
+
+#: src/files_converter/ui.py
+msgid "Stopped"
+msgstr "Angehalten"
+
+#: src/files_converter/converter.py
+#, python-brace-format
+msgid "Unsupported conversion: {} to {}"
+msgstr "Konvertierung von {} nach {} nicht unterstützt"
+
+#: src/files_converter/converter.py
+msgid "The converter produced no output."
+msgstr "Der Konverter hat keine Ausgabedatei erstellt."
+
+#: src/files_converter/converter.py
+msgid "Install LibreOffice Writer to export documents as PDF."
+msgstr "Installieren Sie LibreOffice Writer, um Dokumente als PDF zu exportieren."
+
+#: src/files_converter/converter.py
+#, python-brace-format
+msgid "Unsupported archive entry: {}"
+msgstr "Nicht unterstützter Archiveintrag: {}"
+
 #~ msgid "Error converting {os.path.basename(input_path)}: {str(e)}"
 #~ msgstr ""
 #~ "Fehler beim Konvertieren von {os.path.basename(input_path)}: {str(e)}"

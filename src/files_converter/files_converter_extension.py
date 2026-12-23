@@ -1,7 +1,9 @@
 import gi
 
-gi.require_version("Nautilus", "3.0")
-import os
+try:
+    gi.require_version("Nautilus", "4.0")
+except ValueError:
+    gi.require_version("Nautilus", "3.0")
 import subprocess
 
 from gi.repository import GObject, Nautilus
@@ -14,17 +16,17 @@ class FilesConverterExtension(GObject.GObject, Nautilus.MenuProvider):
         self.converter = FileConverter()
 
     def is_supported_file(self, file):
-        if file.is_directory():
-            return True
-        file_path = file.get_location().get_path()
-        file_type = self.converter.get_file_type(file_path)
-        return file_type is not None
+        path = file.get_location().get_path()
+        return path is not None and (
+            file.is_directory() or self.converter.get_file_type(path) is not None
+        )
 
-    def get_file_items(self, window, files):
+    def get_file_items(self, window, files=None):
+        # Nautilus 4 passes only the selected files.
+        if files is None:
+            files = window
         # Check if any of the selected files are supported or if there are folders
-        supported_files = [
-            file for file in files if self.is_supported_file(file) or file.is_directory()
-        ]
+        supported_files = [file for file in files if self.is_supported_file(file)]
 
         if not supported_files:
             return []

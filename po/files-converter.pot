@@ -323,3 +323,46 @@ msgstr ""
 #, python-brace-format
 msgid "Failed to convert ebook from {input_path} to {output_path}"
 msgstr ""
+
+#: src/files_converter/ui.py
+msgid "Remove from list"
+msgstr ""
+
+#: src/files_converter/ui.py
+msgid "Convert all to…"
+msgstr ""
+
+#: src/files_converter/ui.py
+msgid "Drop files or folders here"
+msgstr ""
+
+#: src/files_converter/ui.py
+msgid "Stop after current file"
+msgstr ""
+
+#: src/files_converter/ui.py
+#, python-brace-format
+msgid "Converted {done} of {total}"
+msgstr ""
+
+#: src/files_converter/ui.py
+msgid "Stopped"
+msgstr ""
+
+#: src/files_converter/converter.py
+#, python-brace-format
+msgid "Unsupported conversion: {} to {}"
+msgstr ""
+
+#: src/files_converter/converter.py
+msgid "The converter produced no output."
+msgstr ""
+
+#: src/files_converter/converter.py
+msgid "Install LibreOffice Writer to export documents as PDF."
+msgstr ""
+
+#: src/files_converter/converter.py
+#, python-brace-format
+msgid "Unsupported archive entry: {}"
+msgstr ""

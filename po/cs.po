@@ -333,6 +333,49 @@ msgstr "Chyba při převodu archivu: {}"
 msgid "Failed to convert ebook from {input_path} to {output_path}"
 msgstr "Nepodařilo se převést ebook z {input_path} do {output_path}"
 
+#: src/files_converter/ui.py
+msgid "Remove from list"
+msgstr "Odebrat ze seznamu"
+
+#: src/files_converter/ui.py
+msgid "Convert all to…"
+msgstr "Převést vše na…"
+
+#: src/files_converter/ui.py
+msgid "Drop files or folders here"
+msgstr "Sem přetáhněte soubory nebo složky"
+
+#: src/files_converter/ui.py
+msgid "Stop after current file"
+msgstr "Zastavit po aktuálním souboru"
+
+#: src/files_converter/ui.py
+#, python-brace-format
+msgid "Converted {done} of {total}"
+msgstr "Převedeno {done} z {total}"
+
+#: src/files_converter/ui.py
+msgid "Stopped"
+msgstr "Zastaveno"
+
+#: src/files_converter/converter.py
+#, python-brace-format
+msgid "Unsupported conversion: {} to {}"
+msgstr "Nepodporovaný převod z {} na {}"
+
+#: src/files_converter/converter.py
+msgid "The converter produced no output."
+msgstr "Převodník nevytvořil žádný výstup."
+
+#: src/files_converter/converter.py
+msgid "Install LibreOffice Writer to export documents as PDF."
+msgstr "Pro export dokumentů do PDF nainstalujte LibreOffice Writer."
+
+#: src/files_converter/converter.py
+#, python-brace-format
+msgid "Unsupported archive entry: {}"
+msgstr "Nepodporovaná položka archivu: {}"
+
 #~ msgid "Error converting {os.path.basename(input_path)}: {str(e)}"
 #~ msgstr "Chyba při převodu {os.path.basename(input_path)}: {str(e)}"
 

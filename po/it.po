@@ -339,6 +339,49 @@ msgstr "Errore durante la conversione dell'archivio: {}"
 msgid "Failed to convert ebook from {input_path} to {output_path}"
 msgstr "Impossibile convertire l'ebook da {input_path} a {output_path}"
 
+#: src/files_converter/ui.py
+msgid "Remove from list"
+msgstr "Rimuovi dall’elenco"
+
+#: src/files_converter/ui.py
+msgid "Convert all to…"
+msgstr "Converti tutto in…"
+
+#: src/files_converter/ui.py
+msgid "Drop files or folders here"
+msgstr "Trascina qui file o cartelle"
+
+#: src/files_converter/ui.py
+msgid "Stop after current file"
+msgstr "Ferma dopo il file corrente"
+
+#: src/files_converter/ui.py
+#, python-brace-format
+msgid "Converted {done} of {total}"
+msgstr "Convertiti {done} di {total}"
+
+#: src/files_converter/ui.py
+msgid "Stopped"
+msgstr "Interrotto"
+
+#: src/files_converter/converter.py
+#, python-brace-format
+msgid "Unsupported conversion: {} to {}"
+msgstr "Conversione da {} a {} non supportata"
+
+#: src/files_converter/converter.py
+msgid "The converter produced no output."
+msgstr "Il convertitore non ha prodotto alcun file."
+
+#: src/files_converter/converter.py
+msgid "Install LibreOffice Writer to export documents as PDF."
+msgstr "Installa LibreOffice Writer per esportare documenti in PDF."
+
+#: src/files_converter/converter.py
+#, python-brace-format
+msgid "Unsupported archive entry: {}"
+msgstr "Elemento dell’archivio non supportato: {}"
+
 #~ msgid "Type: {mime_type or 'Unknown'}\n"
 #~ msgstr "Tipo: {mime_type o 'Sconosciuto'}\n"
 

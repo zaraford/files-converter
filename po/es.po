@@ -339,6 +339,49 @@ msgstr "Error durante la conversión del archivo: {}"
 msgid "Failed to convert ebook from {input_path} to {output_path}"
 msgstr "No se pudo convertir el ebook de {input_path} a {output_path}"
 
+#: src/files_converter/ui.py
+msgid "Remove from list"
+msgstr "Quitar de la lista"
+
+#: src/files_converter/ui.py
+msgid "Convert all to…"
+msgstr "Convertir todo a…"
+
+#: src/files_converter/ui.py
+msgid "Drop files or folders here"
+msgstr "Suelta archivos o carpetas aquí"
+
+#: src/files_converter/ui.py
+msgid "Stop after current file"
+msgstr "Detener tras el archivo actual"
+
+#: src/files_converter/ui.py
+#, python-brace-format
+msgid "Converted {done} of {total}"
+msgstr "Se han convertido {done} de {total}"
+
+#: src/files_converter/ui.py
+msgid "Stopped"
+msgstr "Detenido"
+
+#: src/files_converter/converter.py
+#, python-brace-format
+msgid "Unsupported conversion: {} to {}"
+msgstr "Conversión no admitida de {} a {}"
+
+#: src/files_converter/converter.py
+msgid "The converter produced no output."
+msgstr "El conversor no generó ningún archivo."
+
+#: src/files_converter/converter.py
+msgid "Install LibreOffice Writer to export documents as PDF."
+msgstr "Instala LibreOffice Writer para exportar documentos a PDF."
+
+#: src/files_converter/converter.py
+#, python-brace-format
+msgid "Unsupported archive entry: {}"
+msgstr "Entrada de archivo comprimido no admitida: {}"
+
 #~ msgid "Error converting {os.path.basename(input_path)}: {str(e)}"
 #~ msgstr "Error al convertir {os.path.basename(input_path)}: {str(e)}"
 

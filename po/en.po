@@ -334,6 +334,49 @@ msgstr "Error during archive conversion: {}"
 msgid "Failed to convert ebook from {input_path} to {output_path}"
 msgstr "Failed to convert ebook from {input_path} to {output_path}"
 
+#: src/files_converter/ui.py
+msgid "Remove from list"
+msgstr "Remove from list"
+
+#: src/files_converter/ui.py
+msgid "Convert all to…"
+msgstr "Convert all to…"
+
+#: src/files_converter/ui.py
+msgid "Drop files or folders here"
+msgstr "Drop files or folders here"
+
+#: src/files_converter/ui.py
+msgid "Stop after current file"
+msgstr "Stop after current file"
+
+#: src/files_converter/ui.py
+#, python-brace-format
+msgid "Converted {done} of {total}"
+msgstr "Converted {done} of {total}"
+
+#: src/files_converter/ui.py
+msgid "Stopped"
+msgstr "Stopped"
+
+#: src/files_converter/converter.py
+#, python-brace-format
+msgid "Unsupported conversion: {} to {}"
+msgstr "Unsupported conversion: {} to {}"
+
+#: src/files_converter/converter.py
+msgid "The converter produced no output."
+msgstr "The converter produced no output."
+
+#: src/files_converter/converter.py
+msgid "Install LibreOffice Writer to export documents as PDF."
+msgstr "Install LibreOffice Writer to export documents as PDF."
+
+#: src/files_converter/converter.py
+#, python-brace-format
+msgid "Unsupported archive entry: {}"
+msgstr "Unsupported archive entry: {}"
+
 #~ msgid "Error converting {os.path.basename(input_path)}: {str(e)}"
 #~ msgstr "Error converting {os.path.basename(input_path)}: {str(e)}"
 

@@ -1,3 +1,11 @@
+files-converter (0.2.0-1) unstable; urgency=medium
+
+  * Add drag-and-drop, batch format selection and per-file results.
+  * Protect existing files, isolate archive extraction and fix PDF export.
+  * Improve image transparency, Unicode text and Nautilus integration.
+
+ -- Vladyslav Lodzhuk <vlad.lodgyk@gmail.com>  Wed, 23 Dec 2026 16:21:00 +0000
+
 files-converter (0.1.2-1) unstable; urgency=medium
 
   * Added jpeg support.
